@@ -1,6 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
+# Fail closed: record "unresolved" before any setup, install, test-patch,
+# test or parser step can fail. Under `set -e` such a failure exits the script
+# early, which used to leave no reward file and turned an unresolved candidate
+# into a RewardFileNotFoundError. The reward becomes 1 only after the parser
+# below reports full resolution. reward.json is removed because Harbor reads it
+# before reward.txt, so a stale or planted one must never count.
+mkdir -p /logs/verifier
+rm -f /logs/verifier/reward.json
+echo 0 > /logs/verifier/reward.txt
+
 {test_commands}
 
 cd ..
@@ -118,7 +128,6 @@ sys.exit(0 if report_map[instance_id]["resolved"] else 1)
 EOF
 
 chmod +x parser.py
-mkdir -p /logs/verifier
 
 # Run parser and capture its exit code.
 set +e
@@ -127,7 +136,7 @@ uv run parser.py | tee -a "$LOG_FILE"
 exit_code=$?
 set -e
 
-# Reward logging for Harbor.
+# Reward logging for Harbor: replace the fail-closed 0 only on full resolution.
 if [ "${exit_code}" -eq 0 ]; then
   echo 1 > /logs/verifier/reward.txt
 else

@@ -174,6 +174,9 @@ Related PRs:
 
 ## Notes & Caveats
 
+- Generated `tests/test.sh` fails closed: it writes a reward of `0` before any setup, install, test-patch or test step runs, and changes it to `1` only when the parser reports full resolution. An early failure is therefore scored as unresolved instead of ending in `RewardFileNotFoundError`. Task directories generated before this change keep the old script; regenerate them to pick it up.
+- Adapter tests: `uv run python -m unittest discover -s tests -v` from this directory. They run the rendered `tests/test.sh` with bash and a stubbed parser, so Docker is not needed.
+
 Some instances have test failures unrelated to the agent or environment setup.
 
 ### Deterministically Failing P2P Tests
