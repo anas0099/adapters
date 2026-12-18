@@ -29,6 +29,9 @@ TEMPLATE = (
 
 FAKE_UV = """#!/bin/sh
 # Stands in for `uv run parser.py`; the real parser needs the SWE-bench image.
+# Like the real parser, it writes report.json whenever it runs.
+if [ "${FAKE_PARSER_EXIT:-1}" -eq 0 ]; then resolved=true; else resolved=false; fi
+printf '{"resolved": %s}\\n' "$resolved" > "$FAKE_REPORT"
 exit "${FAKE_PARSER_EXIT:-1}"
 """
 
@@ -66,14 +69,19 @@ class TestShRewardTests(unittest.TestCase):
         *,
         parser_exit: int = 1,
         planted_reward: bool = False,
+        tmp: Path | None = None,
     ) -> tuple[subprocess.CompletedProcess, Path]:
-        """Render test.sh with ``test_commands``, run it, return (result, verifier dir)."""
-        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        """Render test.sh with ``test_commands``, run it, return (result, verifier dir).
+
+        Pass the ``tmp`` of an earlier run to verify again in the same directories.
+        """
+        if tmp is None:
+            tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         verifier_dir = tmp / "logs" / "verifier"
         bin_dir = tmp / "bin"
         workdir = tmp / "work" / "testbed"
         for directory in (verifier_dir, bin_dir, workdir):
-            directory.mkdir(parents=True)
+            directory.mkdir(parents=True, exist_ok=True)
 
         fake_uv = bin_dir / "uv"
         fake_uv.write_text(FAKE_UV)
@@ -94,7 +102,11 @@ class TestShRewardTests(unittest.TestCase):
             ["bash", str(script_path)],
             check=False,  # a failing verifier is part of what these tests check
             cwd=workdir,
-            env={**os.environ, "FAKE_PARSER_EXIT": str(parser_exit)},
+            env={
+                **os.environ,
+                "FAKE_PARSER_EXIT": str(parser_exit),
+                "FAKE_REPORT": str(verifier_dir / "report.json"),
+            },
             capture_output=True,
             text=True,
             timeout=60,
@@ -148,6 +160,22 @@ class TestShRewardTests(unittest.TestCase):
                 self.assertEqual(self.reward_of(verifier_dir), "0")
                 # Harbor reads reward.json before reward.txt, so a planted one must go.
                 self.assertFalse((verifier_dir / "reward.json").exists())
+
+    def test_early_failure_after_a_pass_leaves_no_old_report(self) -> None:
+        # Verify twice in one directory: a full resolution, then a setup failure.
+        _, verifier_dir = self.run_test_sh(TESTS_RUN, parser_exit=0)
+        report = verifier_dir / "report.json"
+        self.assertEqual(self.reward_of(verifier_dir), "1")
+        self.assertTrue(json.loads(report.read_text())["resolved"])
+
+        result, _ = self.run_test_sh(
+            FAILING_STAGES["repo-setup"], parser_exit=0, tmp=verifier_dir.parents[1]
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.reward_of(verifier_dir), "0")
+        # The parser never ran, so the first run's resolved=true must not remain.
+        self.assertFalse(report.exists())
 
     def test_generated_test_commands_fail_closed(self) -> None:
         """The commands the adapter really generates, run where their setup fails."""

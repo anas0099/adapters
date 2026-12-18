@@ -6,9 +6,11 @@ set -euo pipefail
 # early, which used to leave no reward file and turned an unresolved candidate
 # into a RewardFileNotFoundError. The reward becomes 1 only after the SWE-bench
 # parser below reports full resolution. reward.json is removed because Harbor
-# reads it before reward.txt, so a stale or planted one must never count.
+# reads it before reward.txt, so a stale or planted one must never count, and
+# report.json because the parser rewrites it only when it runs: a run that stops
+# early must not leave an earlier run's report behind.
 mkdir -p /logs/verifier
-rm -f /logs/verifier/reward.json
+rm -f /logs/verifier/reward.json /logs/verifier/report.json
 echo 0 > /logs/verifier/reward.txt
 
 {test_commands}
