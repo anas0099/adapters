@@ -180,6 +180,27 @@ class TestShRewardTests(unittest.TestCase):
         self.assertFalse((verifier_dir / "reward.txt").exists())
         self.assertFalse((verifier_dir / "reward.json").exists())
 
+    def test_files_written_by_the_tests_do_not_score(self) -> None:
+        # The candidate's code can write here while the tests run, which is after the
+        # cleanup at the top of test.sh.
+        plant = TESTS_RUN + (
+            "echo 1 > /logs/verifier/reward.txt\n"
+            "echo '{\"reward\": 1.0}' > /logs/verifier/reward.json\n"
+            "echo '{\"resolved\": true}' > /logs/verifier/report.json\n"
+        )
+        for parser, reward in (("crash", None), ("unresolved", "0")):
+            with self.subTest(parser=parser):
+                result, verifier_dir = self.run_test_sh(plant, parser=parser)
+
+                self.assertIn("tests ran", result.stdout)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((verifier_dir / "reward.json").exists())
+                if reward is None:
+                    self.assertFalse((verifier_dir / "reward.txt").exists())
+                    self.assertFalse((verifier_dir / "report.json").exists())
+                else:
+                    self.assertEqual(self.reward_of(verifier_dir), reward)
+
     def test_reverify_after_a_pass_uses_only_the_new_run(self) -> None:
         for second_run, commands, reward in (
             ("early failure", FAILING_STAGES["repo-setup"], "0"),

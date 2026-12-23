@@ -135,11 +135,13 @@ EOF
 chmod +x parser.py
 
 # From here the evaluator decides, not the candidate. Drop the provisional
-# reward and any old report, so a score can only come from a report this run's
-# parser completed. A parser that crashes (for example an evaluator outage that
-# breaks its imports) then leaves no reward, which Harbor reports as a verifier
-# error instead of averaging it in as an unresolved candidate.
-rm -f /logs/verifier/reward.txt /logs/verifier/report.json /logs/verifier/report.json.partial
+# reward and any reward or report written while the tests ran (reward.json too,
+# because Harbor reads it first), so a score can only come from a report this
+# run's parser completed. A parser that crashes (for example an evaluator outage
+# that breaks its imports) then leaves no reward, which Harbor reports as a
+# verifier error instead of averaging it in as an unresolved candidate.
+rm -f /logs/verifier/reward.txt /logs/verifier/reward.json
+rm -f /logs/verifier/report.json /logs/verifier/report.json.partial
 
 # Run parser and capture its own exit code (not tee's).
 set +e
