@@ -1,15 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 
-# Fail closed: record "unresolved" before any setup, install, test-patch or
-# test step can fail. These steps run the candidate's code, so a failure here is
-# scored as unresolved; under `set -e` it used to exit the script early with no
-# reward file at all (RewardFileNotFoundError). reward.json is removed because
-# Harbor reads it before reward.txt, so a stale or planted one must never count,
-# and report.json so that an early exit never leaves an earlier run's report.
+# Fail closed: an exit before the parser decides is scored as unresolved. Setup,
+# install, test-patch and test steps run the candidate's code, and under `set -e`
+# a failure there ends the script early. The EXIT trap then restores the 0 and
+# drops anything written in the meantime (reward.json above all, because Harbor
+# reads it before reward.txt). The exit status stays the failing step's; it is
+# never 0, because stopping before the parser is always a failure.
+# The trap is removed where the parser takes over.
+fail_closed() {
+  rm -rf /logs/verifier/reward.txt /logs/verifier/reward.json /logs/verifier/report.json
+  echo 0 > /logs/verifier/reward.txt
+}
+on_early_exit() {
+  local status=$?
+  fail_closed
+  [ "${status}" -ne 0 ] || status=1
+  exit "${status}"
+}
 mkdir -p /logs/verifier
-rm -f /logs/verifier/reward.json /logs/verifier/report.json
-echo 0 > /logs/verifier/reward.txt
+fail_closed
+trap on_early_exit EXIT
 
 {test_commands}
 
@@ -140,8 +151,9 @@ chmod +x parser.py
 # run's parser completed. A parser that crashes (for example an evaluator outage
 # that breaks its imports) then leaves no reward, which Harbor reports as a
 # verifier error instead of averaging it in as an unresolved candidate.
-rm -f /logs/verifier/reward.txt /logs/verifier/reward.json
-rm -f /logs/verifier/report.json /logs/verifier/report.json.partial
+rm -rf /logs/verifier/reward.txt /logs/verifier/reward.json
+rm -rf /logs/verifier/report.json /logs/verifier/report.json.partial
+trap - EXIT
 
 # Run parser and capture its own exit code (not tee's).
 set +e

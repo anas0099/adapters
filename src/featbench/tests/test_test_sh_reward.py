@@ -49,6 +49,14 @@ export LOG_FILE
 echo "tests ran"
 """
 
+# What the candidate's code can write while the setup and test commands run, which is
+# after the cleanup at the top of test.sh.
+PLANT = """\
+echo 1 > /logs/verifier/reward.txt
+echo '{"reward": 1.0}' > /logs/verifier/reward.json
+echo '{"resolved": true}' > /logs/verifier/report.json
+"""
+
 # One failing command per boundary before the parser. Under the template's
 # `set -e` each of them ends the script before the parser runs.
 FAILING_STAGES = {
@@ -181,16 +189,11 @@ class TestShRewardTests(unittest.TestCase):
         self.assertFalse((verifier_dir / "reward.json").exists())
 
     def test_files_written_by_the_tests_do_not_score(self) -> None:
-        # The candidate's code can write here while the tests run, which is after the
-        # cleanup at the top of test.sh.
-        plant = TESTS_RUN + (
-            "echo 1 > /logs/verifier/reward.txt\n"
-            "echo '{\"reward\": 1.0}' > /logs/verifier/reward.json\n"
-            "echo '{\"resolved\": true}' > /logs/verifier/report.json\n"
-        )
         for parser, reward in (("crash", None), ("unresolved", "0")):
             with self.subTest(parser=parser):
-                result, verifier_dir = self.run_test_sh(plant, parser=parser)
+                result, verifier_dir = self.run_test_sh(
+                    TESTS_RUN + PLANT, parser=parser
+                )
 
                 self.assertIn("tests ran", result.stdout)
                 self.assertNotEqual(result.returncode, 0)
@@ -200,6 +203,21 @@ class TestShRewardTests(unittest.TestCase):
                     self.assertFalse((verifier_dir / "report.json").exists())
                 else:
                     self.assertEqual(self.reward_of(verifier_dir), reward)
+
+    def test_files_written_before_an_early_exit_do_not_score(self) -> None:
+        for stage, commands in FAILING_STAGES.items():
+            with self.subTest(stage=stage):
+                clean, _ = self.run_test_sh(commands, parser="resolved")
+                result, verifier_dir = self.run_test_sh(
+                    PLANT + commands, parser="resolved"
+                )
+
+                self.assertEqual(self.reward_of(verifier_dir), "0")
+                self.assertFalse((verifier_dir / "reward.json").exists())
+                self.assertFalse((verifier_dir / "report.json").exists())
+                # The failing step's exit status is kept.
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, clean.returncode)
 
     def test_reverify_after_a_pass_uses_only_the_new_run(self) -> None:
         for second_run, commands, reward in (
