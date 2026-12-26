@@ -43,6 +43,14 @@ export LOG_FILE
 echo "tests ran"
 """
 
+# What the candidate's code can write while the setup and test commands run, which is
+# after the cleanup at the top of test.sh.
+PLANT = """\
+echo 1 > /logs/verifier/reward.txt
+echo '{"reward": 1.0}' > /logs/verifier/reward.json
+echo '{"resolved": true}' > /logs/verifier/report.json
+"""
+
 # One failing command per boundary before the parser. Under the template's
 # `set -e` each of them ends the script before the parser runs.
 FAILING_STAGES = {
@@ -160,6 +168,30 @@ class TestShRewardTests(unittest.TestCase):
                 self.assertEqual(self.reward_of(verifier_dir), "0")
                 # Harbor reads reward.json before reward.txt, so a planted one must go.
                 self.assertFalse((verifier_dir / "reward.json").exists())
+
+    def test_files_written_by_the_tests_do_not_score(self) -> None:
+        for parser_exit, reward in ((0, "1"), (1, "0"), (2, "0")):
+            with self.subTest(parser_exit=parser_exit):
+                result, verifier_dir = self.run_test_sh(
+                    TESTS_RUN + PLANT, parser_exit=parser_exit
+                )
+
+                self.assertEqual(self.reward_of(verifier_dir), reward)
+                self.assertFalse((verifier_dir / "reward.json").exists())
+                self.assertEqual(result.returncode, parser_exit)
+
+    def test_files_written_before_an_early_exit_do_not_score(self) -> None:
+        for stage, commands in FAILING_STAGES.items():
+            with self.subTest(stage=stage):
+                clean, _ = self.run_test_sh(commands, parser_exit=0)
+                result, verifier_dir = self.run_test_sh(PLANT + commands, parser_exit=0)
+
+                self.assertEqual(self.reward_of(verifier_dir), "0")
+                self.assertFalse((verifier_dir / "reward.json").exists())
+                self.assertFalse((verifier_dir / "report.json").exists())
+                # The failing step's exit status is kept.
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, clean.returncode)
 
     def test_early_failure_after_a_pass_leaves_no_old_report(self) -> None:
         # Verify twice in one directory: a full resolution, then a setup failure.
