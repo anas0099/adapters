@@ -17,6 +17,14 @@ if [ ! -d "$TEST_DIR" ]; then
     exit 0
 fi
 
+# --- Restore build and test configuration -----------------------------------
+# The agent can edit everything in /app. Its solution is graded; its build files are not.
+echo "Restoring build and test configuration..."
+{restore_build_config}
+if [ -d "$TEST_DIR/build_config" ]; then
+    cp -r "$TEST_DIR/build_config/." .
+fi
+
 {dependency_install}
 
 # --- Java setup -------------------------------------------------------------
