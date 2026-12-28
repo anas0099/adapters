@@ -102,7 +102,10 @@ fi
 
 echo "Running tests for {exercise_name} ({language})"
 set +e
+# In a subshell, so that an `exit` in the test command cannot skip writing the reward.
+(
 {test_command_with_test_dir}
+)
 exit_code=$?
 set -e
 

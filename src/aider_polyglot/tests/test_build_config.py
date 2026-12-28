@@ -186,6 +186,26 @@ class BuildConfigTest(unittest.TestCase):
         self.assertIn("python3 -P -m pytest -c /dev/null", script)
         self.assertIn("--noconftest", script)
 
+    def test_a_failed_cpp_build_still_reaches_the_reward(self) -> None:
+        task = self.generate("cpp")
+        self.write(self.root, {"bin/cmake": "#!/bin/sh\nexit 1\n"})
+        (self.root / "bin" / "cmake").chmod(0o755)
+        script = (task / "tests" / "test.sh").read_text()
+        step = script[script.index("\nset +e\n") : script.index("\nset -e\n")]
+        result = subprocess.run(
+            ["bash", "-c", step + '\necho "exit_code=$exit_code"'],
+            cwd=task / "environment" / "workspace",
+            env={
+                "PATH": f"{self.root / 'bin'}:/usr/bin:/bin",
+                "TEST_DIR": str(task / "tests"),
+            },
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("CMake build failed", result.stdout)
+        self.assertTrue(result.stdout.endswith("exit_code=1\n"), result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
